@@ -153,8 +153,9 @@ export function landscape(scene: T.Scene, course: Course, u: Uniforms, palms: T.
   )
   // Pillars, pool terrace, shade umbrellas and safety floats.
   for (let d = 4; d < course.length - 4; d += 9) {
-    const p = course.point(d),
-      h = p.y - r + 5
+    // On a slope, the underside is further below the centreline than the radius, and lower still at the pillar's downhill edge.
+    const { p, normal } = frame(d),
+      h = p.y - (r + 0.19 * Math.sqrt(1 - normal.y ** 2)) / normal.y + 5
     metal.push(new T.CylinderGeometry(0.19, 0.29, h, 12).translate(p.x, h / 2 - 5, p.z))
   }
   function terrace(x: number, z: number, w: number, l: number) {
