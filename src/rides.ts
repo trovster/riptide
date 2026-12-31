@@ -240,7 +240,10 @@ export class Course {
       // into the central drain. The exit runs beneath the far side of the bowl.
       for (let j = 1; j <= 1400; j++) {
         const t = j / 1400
-        const r = 10 * (1 - t * t)
+        // Pull inward before the first lap crosses the inlet. Leave room
+        // for the rider banking outwards as well as the incoming flume.
+        // The extra inset and its derivative vanish at both ends.
+        const r = 10 * (1 - t * t) - 50 * (t * (1 - t)) ** 2
         const a = Math.PI * 3.5 * (1 - (1 - t) ** 2)
         p.set(-r * Math.cos(a), 0.026 * r * r - 0.25 * Math.max(0, 3 - r) ** 2, -r * Math.sin(a)).add(centre)
         this.append(p)

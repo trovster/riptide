@@ -198,3 +198,24 @@ test('Black Hole has four separate passages with daylight in between', () => {
     assert.ok(end - start > 30)
   })
 })
+
+test('Whirlpool clears the inlet on the return lap, including the outside bank', () => {
+  const c = feature('bowl')
+  const { start, end } = c.bowl
+  const radius = c.slide.radius
+  const inlet = []
+  for (let d = start; d >= start - 14; d -= 0.2) inlet.push(c.point(d))
+  for (const reduced of [false, true]) {
+    const rider = new Rider(c.slide)
+    while (rider.distance < end) {
+      rider.advance(c, 1 / 60)
+      if (rider.distance < start + 18) continue
+      const { p, normal, right } = c.frame(rider.distance)
+      const { side, lift } = rider.bank(radius, reduced)
+      const eye = p.addScaledVector(normal, 0.69 - radius * 0.78 + lift).addScaledVector(right, side)
+      for (const centre of inlet) {
+        assert.ok(eye.distanceTo(centre) > radius + 0.5, 'inlet too close at ' + rider.distance)
+      }
+    }
+  }
+})
