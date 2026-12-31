@@ -14,7 +14,7 @@ varying vec2 st;
 uniform sampler2D coast, waves, depths;
 uniform mat4 sunVP;
 uniform vec3 tint, sun;
-uniform float clock, radius, mirror, quality, rush, bend;
+uniform float clock, radius, mirror, quality, rush;
 float sat(float v){return clamp(v,0.,1.);}
 float sq(float v){return v*v;}
 float glint(vec3 r,float p){return pow(max(dot(r,sun),0.),p);}
@@ -71,10 +71,15 @@ void main(){
   gl_FragColor=vec4(panorama(d),1.);
 }`
 
+const flowVertex =
+  'attribute float flowAngle; varying float slosh;\n' + vertex.replace('st=uv;', 'st=uv; slosh=flowAngle;')
+export const shellVertex =
+  'attribute float enclosed; varying float roof;\n' + flowVertex.replace('st=uv;', 'st=uv; roof=enclosed;')
+
 export const plastic =
   shared +
   `
-varying float roof;
+varying float roof, slosh;
 void main(){
   vec3 d=normalize(pos-cameraPosition), n=normalize(N);
   if(dot(n,d)>0.)n=-n;
@@ -114,14 +119,15 @@ void main(){
   c+=vec3(1.,.95,.83)*(glint(ref,1100.)*3.+glint(ref,62.)*.42)*(.06+light);
   // Moving sheets of water lap up the curved walls, with a thin
   // specular meniscus, a lace of foam and isolated wet specks above it.
-  if(a<1.28){
-    float outer=max(0.,-sign(st.x)*bend);
+  if(a<1.41){
+    float rise=sign(sin(st.x))*slosh;
+    float outer=sat(rise*2.3);
     vec2 q=vec2(a*1.53,s*.32-clock*.77+sign(st.x)*.23);
     vec4 rip=texture2D(waves,q);
     vec4 foam=texture2D(waves,q*vec2(2.8,1.46)+rip.bg*.13-clock*.15);
-    float height=.765+(.17*rush+.115*outer)+.25*(rip.b-.5)+.105*(foam.b-.5)
+    float height=.765+rise+.17*rush+.044*outer+.25*(rip.b-.5)+.105*(foam.b-.5)
         +.042*sin(5.2*s-clock*12.+st.x);
-    float h=height-a;
+    float h=min(height,1.39)-a;
     float film=smoothstep(-.018,.015,h);
     float line=exp(-abs(h)*80.);
     vec3 sheet=mix(c,vec3(.01,.58,.74),.37)+.15*(rip.r-.5)+.13*(foam.g-.45);
@@ -135,20 +141,22 @@ void main(){
   c+=led*(tint*.65+vec3(.68,.8,.84))+.22*tint*exp(-edge*4.)*roof;
   gl_FragColor=vec4(mist(c,d),1.);
 }`
-export const waterVertex = vertex.replace(
-  '  st=uv;',
-  `  st=uv;
+export const waterVertex =
+  'uniform float clock, pool, radius, rush; attribute vec3 rightAxis; varying vec3 side;\n' +
+  flowVertex.replace(
+    '  st=uv;',
+    `  st=uv; side=rightAxis;
   float t=uv.y-clock*2.5;
   float h=sin(t*5.+uv.x*12.)*.013+sin(uv.x*17.-t*3.1)*.01;
   float bank=abs(uv.x)/(.66*radius);
   if(pool<.5){
-    float outer=max(0.,-sign(uv.x)*bend);
+    float outer=clamp(sign(uv.x)*flowAngle*2.3,0.,1.);
     float crest=(.067+.126*rush+.11*outer)*pow(bank,4.);
     h+=crest*(1.+.34*sin(t*3.6+5.*uv.x)+.25*sin(t*8.6-2.*uv.x));
     pos+=rightAxis*sign(uv.x)*crest*.72;
   }
   pos+=N*(h+.009*sin(uv.y*9.-clock*18.));`,
-)
+  )
 const submerged =
   shared +
   `
@@ -200,6 +208,7 @@ uniform sampler2D reflected;
 uniform mat4 reflectionVP;
 uniform float pool;
 varying vec3 side;
+varying float slosh;
 void main(){
   vec3 dir=normalize(pos-cameraPosition);
   vec2 uv=st;
@@ -251,8 +260,8 @@ void main(){
   c+=spark*vec3(.88,1.,1.)*(.47+light*.57+bank*.4);
   c+=vec3(.57,.97,1.)*.35*pow(sat(ref.y*.7+.3),5.);
   float wash=bank+.58*(w.b-.5)+.39*(w2.b-.5)+.21*(w3.b-.5);
-  float outer=max(0.,-sign(uv.x)*bend);
-  wash+=bank*bank*(.12+.14*rush+.09*outer);
+  float outer=sat(sign(uv.x)*slosh*2.3);
+  wash+=bank*bank*(.12+.14*rush+.24*outer);
   float froth=smoothstep(.77,1.21,wash)*(.61+.36*w3.r);
   float bubbles=smoothstep(.62,.94,wash)*(1.1*w3.a+.82*w2.a+.23*w3.b);
   float streaks=smoothstep(.61,.93,w.b*.35+w2.b*.4+w3.b*.25)*.6;

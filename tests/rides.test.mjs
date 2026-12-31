@@ -67,3 +67,71 @@ for (const c of routes) {
     }
   })
 }
+test('the camera climbs the outside wall and rebounds through centre after each Tidal Twist bend', () => {
+  const course = routes[0]
+  const r = new Rider()
+  const bends = [
+    [14, 24, -1],
+    [41, 60, 1],
+    [79, 102, -1],
+    [118, 145, 1],
+    [168, 185, -1],
+  ]
+  for (const [crest, rebound, sign] of bends) {
+    while (r.distance < crest) r.advance(course, 1 / 60)
+    const { side, lift, roll } = r.bank(course.slide.radius, false)
+    assert.ok(side * sign > 0.52 && lift > 0.14 && roll * sign > 0.25)
+    assert.deepEqual(r.bank(course.slide.radius, true), { side: 0, lift: 0, roll: 0 })
+    while (r.distance < rebound) r.advance(course, 1 / 60)
+    const opposite = r.bank(course.slide.radius, false)
+    assert.ok(opposite.side * sign < -0.025 && Math.abs(opposite.side) < Math.abs(side) * 0.5)
+  }
+})
+test('banking stays inside the flume and resets on splashdown, including on slower frames', () => {
+  for (const course of routes) {
+    const r = new Rider()
+    while (r.splash < 1) {
+      r.advance(course, 1 / 24)
+      const { side, lift } = r.bank(course.slide.radius, false)
+      assert.ok(Math.abs(side) < course.slide.radius * 0.61 && lift >= 0)
+      if (course.slide.level === 4) assert.equal(side, 0)
+    }
+    assert.equal(Math.abs(r.bank(course.slide.radius, false).side), 0)
+  }
+})
+
+test('water piles up on the outside of successive twists and sloshes back past level', () => {
+  const course = routes[0]
+  for (const [crest, exit, side] of [
+    [14, 24, -1],
+    [42, 60, 1],
+    [79, 101, -1],
+    [119, 143, 1],
+    [166, 184, -1],
+  ]) {
+    const flow = course.waterAt(crest)
+    assert.ok(flow.angle * side > 0.32)
+    assert.ok(course.waterAt(exit).angle * side < -0.04)
+  }
+  assert.ok(course.waterAt(42).spray > course.waterAt(166).spray * 2)
+  assert.equal(course.waterAt(0).spray, 0)
+})
+test('water stays in the flume, levels out in the pool and remains flat through a straight drop', () => {
+  for (const course of routes) {
+    const r = course.slide.radius
+    for (let d = 0; d < course.length; d += 0.33) {
+      const { right, normal, angle, spray } = course.waterFrame(d)
+      assert.ok(Math.abs(right.dot(normal)) < 1e-6)
+      assert.ok(Math.abs(angle) + Math.acos(0.78) < 1.43)
+      for (const sign of [-1, 1]) {
+        const lip = normal
+          .clone()
+          .multiplyScalar(-0.78 * r)
+          .addScaledVector(right, sign * r * Math.sqrt(1 - 0.78 ** 2))
+        assert.ok(Math.abs(lip.length() - r) < 1e-6)
+      }
+      if (course.slide.level === 4) assert.ok(angle === 0 && spray === 0)
+    }
+    assert.deepEqual(course.waterAt(course.length + 2), { angle: 0, spray: 0 })
+  }
+})

@@ -11,8 +11,10 @@ class Surface {
   normals: number[] = []
   uv: number[] = []
   extra: number[] = []
+  angles: number[] = []
   indices: number[] = []
-  add(p: T.Vector3, n: T.Vector3, u: number, v: number, extra: number[]) {
+  add(p: T.Vector3, n: T.Vector3, u: number, v: number, extra: number[], angle = 0) {
+    this.angles.push(angle)
     this.positions.push(p.x, p.y, p.z)
     this.normals.push(n.x, n.y, n.z)
     this.uv.push(u, v)
@@ -33,6 +35,7 @@ class Surface {
       ['position', this.positions, 3],
       ['normal', this.normals, 3],
       ['uv', this.uv, 2],
+      ['flowAngle', this.angles, 1],
       [name, this.extra, size],
     ] as const)
       geo.setAttribute(attr, new T.Float32BufferAttribute(arr, n))
@@ -51,14 +54,18 @@ export function landscape(scene: T.Scene, course: Course, u: Uniforms, palms: T.
   const frame = (d: number) => course.frame(d)
   const channel = (from: number, to: number, closed: boolean) => {
     const rows = Math.ceil((to - from) * 5)
-    let f = frame(from)
+    let f = frame(from),
+      angle = 0
     shell.strip(closed ? 112 : 56, rows, (v, t) => {
       const d = from + t * (to - from)
-      if (v === 0) f = frame(d)
+      if (v === 0) {
+        f = frame(d)
+        angle = course.waterAt(d).angle
+      }
       const a = -arc + v * (closed ? 2 * Math.PI : 2 * arc)
       const n = f.normal.clone().multiplyScalar(Math.cos(a)).addScaledVector(f.right, -Math.sin(a))
       const p = f.p.clone().addScaledVector(n, -r)
-      shell.add(p, n, a, d, [+closed])
+      shell.add(p, n, a, d, [+closed], angle)
     })
     if (!closed)
       for (const side of [-1, 1]) {
@@ -92,16 +99,16 @@ export function landscape(scene: T.Scene, course: Course, u: Uniforms, palms: T.
     }
   }
   channel(last, course.length, false)
-  let f = frame(0)
+  let f = course.waterFrame(0)
   river.strip(32, Math.ceil(course.length * 6), (v, t) => {
     const d = -3 + t * (course.length + 3),
       x = (v - 0.5) * r * 1.32
-    if (!v) f = frame(d)
+    if (!v) f = course.waterFrame(d)
     const p = f.p
       .clone()
       .addScaledVector(f.right, x)
       .addScaledVector(f.normal, -0.78 * r + 0.031 * Math.pow(2 * v - 1, 4))
-    river.add(p, f.normal, x, d, f.right.toArray())
+    river.add(p, f.normal, x, d, f.right.toArray(), f.angle)
   })
   const end = course.point(course.length)
   pool.strip(50, 92, (v, t) => {
@@ -118,8 +125,7 @@ export function landscape(scene: T.Scene, course: Course, u: Uniforms, palms: T.
   mesh(
     shell.geometry('enclosed', 1),
     new T.ShaderMaterial({
-      vertexShader:
-        'attribute float enclosed; varying float roof;\n' + gl.vertex.replace('st=uv;', 'st=uv; roof=enclosed;'),
+      vertexShader: gl.shellVertex,
       fragmentShader: gl.plastic,
       uniforms: u,
       side: T.DoubleSide,
@@ -129,9 +135,7 @@ export function landscape(scene: T.Scene, course: Course, u: Uniforms, palms: T.
     mesh(
       surface.geometry('rightAxis', 3),
       new T.ShaderMaterial({
-        vertexShader:
-          'uniform float clock, pool, radius, rush, bend; attribute vec3 rightAxis; varying vec3 side;\n' +
-          gl.waterVertex.replace('st=uv;', 'st=uv; side=rightAxis;'),
+        vertexShader: gl.waterVertex,
         fragmentShader: gl.water,
         uniforms: { ...u, pool: { value: i } },
         side: T.DoubleSide,

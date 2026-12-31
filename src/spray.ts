@@ -5,16 +5,19 @@ import { Course, Rider, clamp } from './rides.ts'
 // with the rider so the particle budget stays independent of track length.
 export function createSpray() {
   const count = 2350,
+    extra = 2900,
+    capacity = count + extra,
     geom = new T.BufferGeometry()
-  const xyz = new T.BufferAttribute(new Float32Array(3 * count), 3).setUsage(T.DynamicDrawUsage)
+  const xyz = new T.BufferAttribute(new Float32Array(3 * capacity), 3).setUsage(T.DynamicDrawUsage)
   geom.setAttribute('position', xyz)
-  const radii = new T.BufferAttribute(new Float32Array(count), 1)
+  const radii = new T.BufferAttribute(new Float32Array(capacity), 1)
   geom.setAttribute('radius', radii)
-  const particles = Array.from({ length: count }, (_, i) => {
+  const particles = Array.from({ length: capacity }, (_, i) => {
     const a = Math.random(),
       b = Math.random()
     radii.setX(i, 0.0025 + a * a * 0.018)
     return {
+      threshold: Math.random(),
       x: Math.random(),
       at: Math.random(),
       phase: Math.random(),
@@ -60,7 +63,8 @@ export function createSpray() {
       // has its own buoyancy, lateral wobble and lifetime at the surface.
       const origin = c.point(d)
       let alive = 0
-      for (const seed of particles) {
+      for (let i = 0; i < count; i++) {
+        const seed = particles[i]
         const age = splash - 0.23 - seed.phase * 0.56
         const y = -0.12 - seed.life * 4.85 + age * (0.47 + seed.speed * 0.48)
         if (age < 0 || y > 0) continue
@@ -75,28 +79,40 @@ export function createSpray() {
       xyz.needsUpdate = true
       return
     }
-    const frames = Array.from({ length: 64 }, (_, j) => c.frame(d + (j / 63) * 8))
+    const frames = Array.from({ length: 64 }, (_, j) => c.waterFrame(d + (j / 63) * 8))
     const total = Math.round(count * clamp(0.47 + 0.61 * speed + surge) * (1 - clamp(splash * 1.7)))
-    geom.setDrawRange(0, total)
-    for (let i = 0; i < total; i++) {
-      const seed = particles[i]
+    // Reserve the second batch for the breaking crest on the outside
+    // wall. Each emitter uses its own location, not the camera's turn.
+    const breaking = !splash && frames.some((f) => f.spray > 0.02)
+    let alive = 0
+    for (let i = 0; i < total + (breaking ? extra : 0); i++) {
+      const plume = i >= total
+      const seed = particles[plume ? count + i - total : i]
       const age = (time / seed.life + seed.phase) % 1
       const offset = ((seed.at + time * 0.29 * seed.speed) % 1) * 63
       const j = Math.floor(offset),
         f = frames[j],
         g = frames[j + 1],
         t = offset - j
-      const lift = 4.905 * age * (1 - age) * seed.life ** 2 * (1.13 + speed * 1.84 + surge * 7)
-      const x = (i % 2 ? 1 : -1) * radius * (0.654 - seed.x * age * (0.22 + speed * 0.38 + surge * 0.69))
-      const y = lift - 0.725 * radius - 0.14 * clamp(splash - 0.4)
+      const angle = f.angle + (g.angle - f.angle) * t
+      const intensity = (f.spray + (g.spray - f.spray) * t) * clamp(Math.abs(angle) * 3)
+      if (plume && seed.threshold >= intensity) continue
+      const side = plume ? Math.sign(angle) : i % 2 ? 1 : -1
+      const kick = angle * side > 0 ? intensity : 0
+      const lift =
+        4.905 * age * (1 - age) * seed.life ** 2 * (1.13 + speed * 1.84 + surge * 7 + kick * (plume ? 2.6 : 1.1))
+      const x = side * radius * (0.654 - seed.x * age * (0.22 + speed * 0.38 + surge * 0.69 + kick * 0.34))
+      const y = lift - 0.725 * radius - 0.14 * clamp(splash - 0.4) + kick * 0.1
       for (let k = 0; k < 3; k++) {
-        xyz.array[i * 3 + k] =
+        xyz.array[alive * 3 + k] =
           f.p.getComponent(k) * (1 - t) +
           g.p.getComponent(k) * t +
           f.right.getComponent(k) * x +
           f.normal.getComponent(k) * y
       }
+      alive++
     }
+    geom.setDrawRange(0, alive)
     xyz.needsUpdate = true
   }
   return { points, update }

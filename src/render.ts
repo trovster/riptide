@@ -26,7 +26,10 @@ export async function renderer(canvas: HTMLCanvasElement) {
   const shadow = new T.WebGLRenderTarget(2048, 2048, { depthTexture: new T.DepthTexture(2048, 2048) })
   const reflected = new T.WebGLRenderTarget(600, 360)
   const hdr = engine.extensions.has('EXT_color_buffer_float')
-  const sceneRT = new T.WebGLRenderTarget(1, 1, { type: hdr ? T.HalfFloatType : T.UnsignedByteType })
+  const sceneRT = new T.WebGLRenderTarget(1, 1, {
+    depthTexture: new T.DepthTexture(1, 1),
+    type: hdr ? T.HalfFloatType : T.UnsignedByteType,
+  })
   const glow = new T.WebGLRenderTarget(1, 1, {
     depthBuffer: false,
     generateMipmaps: true,
@@ -42,7 +45,6 @@ export async function renderer(canvas: HTMLCanvasElement) {
     radius: { value: 1 },
     clock: { value: 0 },
     rush: { value: 0 },
-    bend: { value: 0 },
     reflected: { value: reflected.texture },
     reflectionVP: { value: new T.Matrix4() },
     sunVP: { value: new T.Matrix4() },
@@ -61,6 +63,9 @@ export async function renderer(canvas: HTMLCanvasElement) {
   dome.renderOrder = 100
   const post = {
     beads: { value: drops.map },
+    depth: { value: sceneRT.depthTexture },
+    toPrevious: { value: new T.Matrix4() },
+    shutter: { value: 0 },
     frame: { value: sceneRT.texture },
     light: { value: glow.texture },
     splash: { value: 0 },
@@ -79,7 +84,9 @@ export async function renderer(canvas: HTMLCanvasElement) {
         depthWrite: false,
         fragmentShader:
           `varying vec2 st;
-    uniform sampler2D frame, light, waves, beads;
+    uniform sampler2D frame, light, waves, beads, depth;
+    uniform mat4 toPrevious;
+    uniform float shutter;
     uniform float clock,splash,exposure;
     void main(){` +
           code +
@@ -96,7 +103,24 @@ export async function renderer(canvas: HTMLCanvasElement) {
     vec4 bead=texture2D(beads,st);
     vec2 lensNormal=bead.xy*2.-1.;
     vec2 uv=st+(w.rg-.5)*splash*.21-lensNormal*bead.a*.047;
+    uv=clamp(uv,.001,.999);
     vec3 c=texture2D(frame,uv).rgb;
+    if(shutter>0.){
+      // Reproject each visible point to the last frame. The near walls
+      // streak past while the distant landing area remains in focus.
+      float z=texture2D(depth,uv).x;
+      vec4 prev=toPrevious*vec4(vec3(uv,z)*2.-1.,1.);
+      vec2 motion=(prev.xy/max(prev.w,.001)*.5+.5-uv)*shutter;
+      motion*=min(1.,.095/max(.001,length(motion)))*smoothstep(.065,.43,length(p));
+      // Stagger samples across adjacent pixels to avoid evenly spaced
+      // copies of small, bright spray particles in the exposure.
+      float jitter=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.005837))));
+      vec3 accum=vec3(0.);
+      for(int i=0;i<24;i++){
+        accum+=texture2D(frame,uv+motion*((float(i)+jitter)/24.)).rgb;
+      }
+      c=accum/24.;
+    }
     c+=textureLod(light,uv,1.5).rgb*.6+textureLod(light,uv,3.5).rgb*.65+textureLod(light,uv,5.5).rgb*.49;
     c=mix(c,vec3(.65,.94,1.)+w.a*.38,splash*(.61+w.b*.39));
     c=mix(c,c*(.89-.22*lensNormal.y)+vec3(.77,.93,1.)*bead.b*.96,bead.a);
@@ -161,6 +185,9 @@ export async function renderer(canvas: HTMLCanvasElement) {
   }
   new ResizeObserver(resize).observe(canvas)
   resize()
+  let lastRider: Rider | undefined,
+    previousTime = 0
+  const lastVP = new T.Matrix4()
   function draw(
     rider: Rider,
     clock: number,
@@ -178,11 +205,11 @@ export async function renderer(canvas: HTMLCanvasElement) {
     const portrait = clamp((1.4 - camera.aspect) * 1.3)
     const eye = preview * (0.22 + portrait * 0.24 + (steep ? 0.64 : 0)) - launch * (rad * 0.78 - 0.69)
     const bob = reduced ? 0 : Math.sin(clock * 3.2) * 0.011 + Math.sin(clock * 6.7) * 0.004
-    const bank = reduced ? 0 : clamp(-turn * rider.speed * 0.09, -0.32, 0.32) * launch
+    const bank = rider.bank(rad, reduced)
     camera.position
       .copy(p)
-      .addScaledVector(normal, eye + bob + dive.height - 0.69)
-      .addScaledVector(right, bank)
+      .addScaledVector(normal, eye + bob + bank.lift + dive.height - 0.69)
+      .addScaledVector(right, bank.side)
     const tilt = preview * (steep ? 0.62 : 0.135 + portrait * 0.19) + launch * 0.082
     const yaw = preview * (course.slide.level === 2 ? -0.265 * (1 - portrait) : 0.015)
     camera.up.copy(normal)
@@ -190,32 +217,40 @@ export async function renderer(canvas: HTMLCanvasElement) {
       .clone()
       .lerp(course.frame(d + 1.9 * launch).forward, 0.45)
       .addScaledVector(normal, -tilt + look.y + dive.pitch)
-      .addScaledVector(right, yaw + look.x)
+      .addScaledVector(right, yaw + look.x - bank.side * 0.14)
     camera.lookAt(camera.position.clone().add(gaze))
-    camera.rotateZ(bank * 0.54)
+    camera.rotateZ(bank.roll)
     camera.fov = 67 + portrait * 15 + (reduced ? 0 : launch * clamp(rider.speed / 22) * 13)
     camera.updateProjectionMatrix()
     camera.updateMatrixWorld()
+    const dt = clock - previousTime
+    const blur = steep && !reduced && !rider.splash && rider === lastRider && dt > 0
+    // Use a short, frame-rate independent exposure, peaking at 1/50 s.
+    post.shutter.value = blur ? (blend(clamp((rider.speed - 8) / 22)) * 0.02) / dt : 0
+    post.toPrevious.value.copy(lastVP).multiply(camera.matrixWorld).multiply(camera.projectionMatrixInverse)
+    lastVP.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
+    lastRider = rider
+    previousTime = clock
     u.clock.value = clock
     u.rush.value = clamp(rider.speed / 24)
-    u.bend.value = clamp(turn * 4, -1, 1) * launch
     // Mirror the eye, gaze and camera up about the current water tangent plane.
     dome.position.copy(camera.position)
     // Below water the pool shader handles total internal reflection.
     // Don't build a mirrored frustum as the eye passes through the plane.
     if (!rider.splash || camera.position.y > 0.035) {
-      const planePoint = p.clone().addScaledVector(normal, -rad * 0.78)
-      const eyeDist = camera.position.clone().sub(planePoint).dot(normal)
+      const { normal: waterNormal } = course.waterFrame(d)
+      const planePoint = p.clone().addScaledVector(waterNormal, -rad * 0.78)
+      const eyeDist = camera.position.clone().sub(planePoint).dot(waterNormal)
       reflectedCamera.copy(camera)
-      reflectedCamera.position.addScaledVector(normal, -2 * eyeDist)
-      const target = camera.getWorldDirection(new V()).reflect(normal).add(reflectedCamera.position)
-      reflectedCamera.up.set(0, 1, 0).applyQuaternion(camera.quaternion).reflect(normal)
+      reflectedCamera.position.addScaledVector(waterNormal, -2 * eyeDist)
+      const target = camera.getWorldDirection(new V()).reflect(waterNormal).add(reflectedCamera.position)
+      reflectedCamera.up.set(0, 1, 0).applyQuaternion(camera.quaternion).reflect(waterNormal)
       reflectedCamera.lookAt(target)
       reflectedCamera.updateMatrixWorld()
       u.reflectionVP.value.multiplyMatrices(reflectedCamera.projectionMatrix, reflectedCamera.matrixWorldInverse)
       // Oblique near plane clips away the underside of the flume.
       const clip = new T.Plane()
-        .setFromNormalAndCoplanarPoint(normal, planePoint)
+        .setFromNormalAndCoplanarPoint(waterNormal, planePoint)
         .applyMatrix4(reflectedCamera.matrixWorldInverse)
       const v = new T.Vector4(clip.normal.x, clip.normal.y, clip.normal.z, clip.constant)
       const m = reflectedCamera.projectionMatrix.elements

@@ -107,6 +107,8 @@ export class Course {
   peak = 0
   private path: Vector3[] = []
   private samples: number[] = []
+  private flow: { angle: number; spray: number }[] = []
+  private static spacing = 0.2
 
   constructor(slide: Slide) {
     this.slide = slide
@@ -129,11 +131,45 @@ export class Course {
     }
     this.drop = -p.y
     for (const point of this.path) point.y += this.drop + slide.radius * 0.78
+    this.computeFlow()
+  }
+  // Follow a parcel of water down the course. Lateral acceleration loads
+  // the outside wall. Inertia carries the sheet across the trough on exit.
+  private computeFlow() {
     const ride = new Rider()
-    while (ride.distance < this.length) {
-      ride.advance(this, 1 / 120)
-      this.peak = Math.max(this.peak, ride.speed)
+    const ds = Course.spacing
+    let angle = 0,
+      rate = 0
+    for (let i = 0; i <= Math.ceil(this.length / ds); i++) {
+      const d = i * ds
+      while (ride.distance < d && ride.distance < this.length) ride.advance(this, 1 / 120)
+      const k = this.curvature(d)
+      const speed = ride.speed
+      const target = -0.45 * Math.tanh(k * speed * (1.1 + 0.058 * speed))
+      // Integrate in metres so the crest stays with its own bend even
+      // when the rider looks ahead, stops or turns off camera motion.
+      const frequency = 0.47
+      rate += ((target - angle) * frequency ** 2 - 0.57 * frequency * rate) * ds
+      angle += rate * ds
+      const fade = blend(clamp((this.length - d) / 6))
+      const spray = clamp(Math.abs(k) * 8.8) * clamp(speed / 9)
+      this.flow.push({ angle: clamp(angle, -0.52, 0.52) * fade, spray: spray * fade })
     }
+    this.peak = ride.peak
+  }
+  waterAt(distance: number) {
+    const f = clamp(distance / Course.spacing, 0, this.flow.length - 1)
+    const i = Math.min(this.flow.length - 2, Math.floor(f))
+    const a = this.flow[i],
+      b = this.flow[i + 1]
+    return { angle: a.angle + (b.angle - a.angle) * (f - i), spray: a.spray + (b.spray - a.spray) * (f - i) }
+  }
+  curvature(distance: number) {
+    const { right, p } = this.frame(distance)
+    return this.point(distance + 1)
+      .add(this.point(distance - 1))
+      .addScaledVector(p, -2)
+      .dot(right)
   }
   point(distance: number) {
     let lo = 0,
@@ -154,6 +190,21 @@ export class Course {
     const right = forward.clone().cross(up).normalize()
     return { p: this.point(d), forward, right, normal: right.clone().cross(forward) }
   }
+  // Rotate the water chord about the slide axis. Its width and the
+  // cross-sectional area of water stay constant even at maximum bank.
+  waterFrame(d: number) {
+    const { p, normal, right } = this.frame(d)
+    const { angle, spray } = this.waterAt(d)
+    const cs = Math.cos(angle),
+      sn = Math.sin(angle)
+    return {
+      p,
+      angle,
+      spray,
+      right: right.clone().multiplyScalar(cs).addScaledVector(normal, sn),
+      normal: normal.multiplyScalar(cs).addScaledVector(right, -sn),
+    }
+  }
   covered(d: number) {
     return this.slide.tunnels.some(([a, b]) => d >= a && d < b)
   }
@@ -166,6 +217,26 @@ export class Rider {
   time = 0
   splash = 0
   entrySpeed = 0
+  swing = 0
+  swingSpeed = 0
+  // A damped pendulum driven by lateral acceleration. Resolve heading in
+  // the horizontal plane so a change of pitch alone never kicks sideways.
+  private rock(course: Course, h: number) {
+    const curvature = course.curvature(this.distance)
+    const target = -0.78 * Math.tanh(curvature * this.speed * (0.88 + 0.052 * this.speed))
+    const frequency = clamp(0.52 * this.speed, 2.2, 6.2)
+    this.swingSpeed += ((target - this.swing) * frequency ** 2 - 0.76 * frequency * this.swingSpeed) * h
+    this.swing += this.swingSpeed * h
+  }
+  // Follow the rounded cross-section up each wall, then roll back across
+  // the trough. Bound the angle to keep the eye clear of the shell.
+  bank(radius: number, reduced: boolean) {
+    const angle = reduced
+      ? 0
+      : clamp(this.swing, -0.95, 0.95) * blend(clamp(this.distance / 4)) * (1 - blend(clamp(this.splash / 0.55)))
+    const arm = radius * 0.72
+    return { side: Math.sin(angle) * arm, lift: (1 - Math.cos(angle)) * arm, roll: angle * 0.58 }
+  }
   advance(course: Course, dt: number) {
     // Resolve gravity along the flume, pump flow at low speed and quadratic drag.
     while (dt > 0) {
@@ -181,6 +252,7 @@ export class Rider {
         this.peak = Math.max(this.peak, this.speed)
         this.time += h
       }
+      this.rock(course, h)
       this.distance += this.speed * h
       dt -= h
     }
