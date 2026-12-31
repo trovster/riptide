@@ -2,7 +2,7 @@
 
 # Riptide
 
-> **Ride eight waterslides above a tropical lagoon.**
+> **Just make a splash!**
 
 [![Play Riptide](play-the-game.svg)](https://riptide.games.trovster.com)
 <br>
