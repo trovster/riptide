@@ -64,7 +64,7 @@ execFileSync('magick', [
   '44',
   '-annotate',
   '+70+482',
-  'Ride four waterslides above a tropical lagoon.',
+  'Ride eight waterslides above a tropical lagoon.',
   '-quality',
   '88',
   'public/assets/img/og-image.jpg',

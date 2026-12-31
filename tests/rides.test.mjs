@@ -1,10 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { slides, Course, Rider, splashDuration, splashdown } from '../src/rides.ts'
+import { slides, Course, Rider, metres, kmh, countdown, splashDuration, splashdown } from '../src/rides.ts'
 import { Vector3 } from 'three'
 const routes = slides.map((s) => new Course(s))
 function run(c, fps) {
-  const r = new Rider()
+  const r = new Rider(c.slide)
   while (r.splash < splashDuration && r.time < 75) r.advance(c, 1 / fps)
   return r
 }
@@ -22,7 +22,7 @@ for (const c of routes) {
     assert.ok(c.frame(c.length).forward.distanceTo(new Vector3(0, 0, -1)) < 0.001)
     assert.ok(Math.abs(c.point(c.length).y - 0.78 * c.slide.radius) < 0.001)
     for (const [start, stop] of c.slide.tunnels) {
-      assert.ok(start > 0 && start < stop && stop < c.length)
+      assert.ok(start >= 0 && start < stop && stop < c.length)
       assert.equal(c.covered(start - 0.1), false)
       assert.equal(c.covered(start + 0.1), true)
       assert.equal(c.covered(stop), false)
@@ -40,8 +40,10 @@ for (const c of routes) {
   })
 }
 test('intensity rises with top speed', () => {
-  const ranked = routes.slice().sort((a, b) => a.slide.level - b.slide.level)
-  for (let i = 1; i < ranked.length; i++) assert.ok(ranked[i].peak > ranked[i - 1].peak)
+  for (const a of routes)
+    for (const b of routes) {
+      if (a.slide.level < b.slide.level) assert.ok(kmh(a.peak) < kmh(b.peak))
+    }
 })
 for (const c of routes) {
   test(c.slide.name + ' dives once and clears the water before results', () => {
@@ -89,7 +91,7 @@ test('the camera climbs the outside wall and rebounds through centre after each 
 })
 test('banking stays inside the flume and resets on splashdown, including on slower frames', () => {
   for (const course of routes) {
-    const r = new Rider()
+    const r = new Rider(course.slide)
     while (r.splash < 1) {
       r.advance(course, 1 / 24)
       const { side, lift } = r.bank(course.slide.radius, false)
@@ -134,4 +136,65 @@ test('water stays in the flume, levels out in the pool and remains flat through 
     }
     assert.deepEqual(course.waterAt(course.length + 2), { angle: 0, spray: 0 })
   }
+})
+
+test('the original rides keep their timing and scale distances and speeds together', () => {
+  for (const [i, seconds, peak] of [
+    [0, 17.85, 34],
+    [1, 8.54, 58],
+    [2, 4.93, 75],
+    [3, 37.21, 11],
+  ]) {
+    const r = run(routes[i], 60)
+    assert.ok(Math.abs(r.time - seconds) < 0.01)
+    assert.equal(kmh(r.peak), peak)
+    assert.equal(kmh(r.peak), Math.round(metres(r.peak) * 3.6))
+  }
+})
+const feature = (name) => routes.find((c) => c.slide.feature === name)
+test('a capsule holds the rider still, then drops straight down', () => {
+  const c = feature('capsule'),
+    r = new Rider(c.slide)
+  r.advance(c, countdown - 0.1)
+  assert.deepEqual([r.distance, r.speed, r.time], [0, 0, 0])
+  r.advance(c, 1.1)
+  assert.ok(Math.abs(r.time - 1) < 0.0001 && r.speed > 9)
+  assert.deepEqual(c.frame(r.distance).forward.toArray(), [0, -1, 0])
+  assert.ok(c.covered(0))
+})
+test('three straight drops have level stretches between and after them', () => {
+  const c = feature('lanes')
+  let down = false,
+    dips = 0
+  for (let d = 0; d < c.length; d += 0.25) {
+    const f = c.frame(d)
+    assert.equal(f.p.x, 0)
+    if (!down && f.forward.y < -0.5) {
+      down = true
+      dips++
+    }
+    if (f.forward.y === 0) down = false
+  }
+  assert.equal(dips, 3)
+  assert.ok(!down)
+})
+test('Whirlpool spirals inwards to the central drain', () => {
+  const course = feature('bowl'),
+    { centre, start, end } = course.bowl
+  let radius = 10
+  for (let d = start; d < end; d += 0.2) {
+    const p = course.point(d)
+    const r = Math.hypot(p.x - centre.x, p.z - centre.z)
+    assert.ok(r <= radius + 0.001)
+    radius = r
+  }
+  assert.ok(radius < 0.2)
+})
+test('Black Hole has four separate passages with daylight in between', () => {
+  const c = feature('blackout')
+  assert.equal(c.slide.tunnels.length, 4)
+  c.slide.tunnels.forEach(([start, end], i) => {
+    if (i) assert.ok(start - c.slide.tunnels[i - 1][1] > 8)
+    assert.ok(end - start > 30)
+  })
 })

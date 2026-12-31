@@ -28,7 +28,7 @@ export function createSpray() {
   const mat = new T.ShaderMaterial({
     transparent: true,
     depthWrite: false,
-    uniforms: { px: { value: 1 } },
+    uniforms: { ambient: { value: 1 }, px: { value: 1 } },
     vertexShader: `attribute float radius;
     uniform float px;
     varying float strength;
@@ -39,13 +39,13 @@ export function createSpray() {
       strength=smoothstep(.3,1.5,size)*smoothstep(.1,.55,-p.z);
       gl_PointSize=clamp(size,1.,22.);
     }`,
-    fragmentShader: `varying float strength;
+    fragmentShader: `varying float strength; uniform float ambient;
     void main(){
       vec2 d=gl_PointCoord-.5;
       float r=length(d);
       float rim=smoothstep(.24,.42,r);
       float glint=1.-smoothstep(.05,.27,length(d+vec2(.16)));
-      gl_FragColor=vec4(vec3(.69,.91,1.)+glint+rim*.19,strength*(1.-smoothstep(.38,.5,r))*(.36+.54*rim+.5*glint));
+      gl_FragColor=vec4((vec3(.69,.91,1.)+glint+rim*.19)*ambient,strength*(1.-smoothstep(.38,.5,r))*(.36+.54*rim+.5*glint));
     }`,
   })
   const points = new T.Points(geom, mat)

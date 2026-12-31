@@ -580,3 +580,103 @@ p {
     transition: none !important;
   }
 }
+
+.launch,
+#lanes {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.launch {
+  flex-direction: column;
+  align-items: flex-end;
+}
+#lanes {
+  padding: 7px 12px;
+  border-radius: 40px;
+  background: #032038bd;
+  pointer-events: auto;
+}
+#lanes:before {
+  content: 'Lane';
+  font-weight: 600;
+  margin-left: 4px;
+}
+#lanes button {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  font: italic 900 22px Barlow;
+  background: var(--paint);
+  text-shadow: 0 1px 4px #001831aa;
+}
+#lanes button:nth-child(2) {
+  color: var(--navy);
+  text-shadow: none;
+}
+#lanes button[aria-pressed='true'] {
+  box-shadow:
+    0 0 0 2px var(--navy),
+    0 0 0 5px var(--lime);
+}
+#countdown {
+  position: absolute;
+  left: 50%;
+  top: 36%;
+  transform: translate(-50%, -50%);
+  font: italic 900 min(19vh, 25vw) Barlow;
+  text-shadow: 0 5px 30px #01172eaa;
+  pointer-events: none;
+}
+#app:not([data-state='ride']) #countdown {
+  display: none;
+}
+@media (orientation: landscape) {
+  #slides {
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+    gap: clamp(9px, 1vw, 24px);
+  }
+  .card span {
+    font-size: min(1.29vw, 3.5vh);
+  }
+  .card svg {
+    width: min(1.8vw, 34px);
+    padding: 2px;
+  }
+  .card {
+    height: min(10vw, 17vh);
+  }
+}
+@media (orientation: portrait) {
+  .card {
+    height: min(8.6vh, 16vw);
+  }
+  .card span {
+    font-size: min(3vw, 24px);
+  }
+  .launch {
+    align-items: stretch;
+  }
+  #lanes {
+    align-self: center;
+  }
+}
+@media (max-width: 680px) and (orientation: portrait), (max-aspect-ratio: 7/10) {
+  #app {
+    --gap: 10px;
+  }
+  .card {
+    height: clamp(44px, 7vh, 92px);
+  }
+  .card span {
+    font-size: min(4.1vw, 28px);
+  }
+  .card svg {
+    width: 18px;
+    padding: 2px;
+  }
+  .detail {
+    gap: 1.8vh;
+    margin-bottom: 2vh;
+  }
+}

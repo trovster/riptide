@@ -9,11 +9,11 @@
     <meta name="apple-mobile-web-app-title" content="Riptide" />
     <meta name="application-name" content="Riptide" />
     <meta name="theme-color" content="#052337" />
-    <meta name="description" content="Ride four waterslides above a tropical lagoon." />
+    <meta name="description" content="Ride eight waterslides above a tropical lagoon." />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Riptide" />
     <meta property="og:title" content="Riptide" />
-    <meta property="og:description" content="Ride four waterslides above a tropical lagoon." />
+    <meta property="og:description" content="Ride eight waterslides above a tropical lagoon." />
     <meta property="og:url" content="__SITE_URL__" />
     <meta property="og:image" content="__SITE_URL__assets/img/og-image.jpg" />
     <meta property="og:image:type" content="image/jpeg" />
@@ -22,7 +22,7 @@
     <meta property="og:image:alt" content="Riptide. A translucent waterslide overlooking a tropical island." />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Riptide" />
-    <meta name="twitter:description" content="Ride four waterslides above a tropical lagoon." />
+    <meta name="twitter:description" content="Ride eight waterslides above a tropical lagoon." />
     <meta name="twitter:image" content="__SITE_URL__assets/img/og-image.jpg" />
     <meta name="twitter:image:alt" content="Riptide. A translucent waterslide overlooking a tropical island." />
     <link rel="canonical" href="__SITE_URL__" />
@@ -125,10 +125,18 @@
               <span><svg><path d="M3.7 18a9.5 9.5 0 1 1 16.6 0H3.7ZM12 14l5-6M5 11l1 .4M9 7l.4 1"/></svg><b id="speed"></b> max</span>
             </div>
           </div>
-          <button class="action" id="start">Start ride <svg><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button>
+          <div class="launch">
+            <div id="lanes" role="group" aria-label="Choose a lane" hidden>
+              <button aria-label="Left lane">1</button>
+              <button aria-label="Centre lane">2</button>
+              <button aria-label="Right lane">3</button>
+            </div>
+            <button class="action" id="start">Start ride <svg><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button>
+          </div>
         </div>
         <div id="slides" role="group" aria-label="Choose your slide"></div>
       </main>
+      <div id="countdown" hidden></div>
       <aside id="hud">
         <span><strong id="velocity"></strong> km/h</span>
         <div id="track"><div></div></div>

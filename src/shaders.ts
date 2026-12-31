@@ -14,7 +14,16 @@ varying vec2 st;
 uniform sampler2D coast, waves, depths;
 uniform mat4 sunVP;
 uniform vec3 tint, sun;
-uniform float clock, radius, mirror, quality, rush;
+uniform float clock, radius, mirror, quality, rush, striped, blackout, lanes;
+uniform vec2 passages[4];
+// Evaluate light along the flume so daylight at each mouth is visible
+// before the camera gets there. 1 is unlit, 2–4 are the neon sections.
+float passage(float s){
+  if(blackout<.5)return 0.;
+  for(int i=0;i<4;i++)if(s>=passages[i].x && s<passages[i].y)return float(i+1);
+  return 0.;
+}
+vec3 panels(float i){return mix(vec3(.015,.39,.99),vec3(1.,.795,.015),mod(i,2.));}
 float sat(float v){return clamp(v,0.,1.);}
 float sq(float v){return v*v;}
 float glint(vec3 r,float p){return pow(max(dot(r,sun),0.),p);}
@@ -100,11 +109,13 @@ void main(){
   // Beer-like extinction in coloured resin, with wrapped backlighting.
   float scatter=pow(sat(.55-.45*dot(n,sun)),2.)*(.25+.4*upper);
   float ao=(1.-inner*.35)*(.7+.3*smoothstep(.58,1.13,a));
-  vec3 pigment=tint;
+  vec3 pigment=striped>.5?panels(floor((s+2.5)/5.)):tint;
+  if(striped>.5) scatter=0.;
   float stripe=1.-smoothstep(.024,.03,abs(a-1.245));
   stripe+=1.-smoothstep(.006,.011,abs(a-1.181));
   pigment=mix(pigment,vec3(.98,1.,1.),max(stripe*.82,lip));
   vec3 c=pigment*(vec3(.21,.33,.43)+hemi*.17+light*diff*.63+scatter*.82)*ao;
+  if(striped>.5 || lanes>.5)c=pigment*(.62+.19*hemi+.36*light*diff)*ao;
   c+=vec3(.09,.62,.9)*.12*hemi;
   c+=vec3(.05,.21,.26)*scatter;
   float transmission=roof*(.05+.22*upper)*(.3+.7*sat(dot(d,-n)));
@@ -128,7 +139,7 @@ void main(){
     float height=.765+rise+.17*rush+.044*outer+.25*(rip.b-.5)+.105*(foam.b-.5)
         +.042*sin(5.2*s-clock*12.+st.x);
     float h=min(height,1.39)-a;
-    float film=smoothstep(-.018,.015,h);
+    float film=smoothstep(-.018,.015,h)*(1.-lanes*.45);
     float line=exp(-abs(h)*80.);
     vec3 sheet=mix(c,vec3(.01,.58,.74),.37)+.15*(rip.r-.5)+.13*(foam.g-.45);
     sheet+=vec3(.6,.9,1.)*(.21*rip.a+.39*foam.a+.68*pow(max(0.,rip.g),6.));
@@ -136,6 +147,35 @@ void main(){
     sheet=mix(sheet,vec3(.83,.96,1.)*(.8+.25*light),spume);
     c=mix(c,sheet,film)+vec3(.57,.87,1.)*line*.55;
     c+=smoothstep(.77,.95,foam.g)*smoothstep(-.21,0.,h)*.67;
+  }
+  float zone=passage(s);
+  if(zone>0.){
+    // Glossy midnight resin. Keep only a faint blue edge on the water
+    // in the first passage, then use rings, rails and intertwined helices.
+    vec3 paint=vec3(.009,.016,.042)+c*vec3(.012,.044,.095)*wet;
+    if(zone>1.){
+      float phase=s/2.85;
+      vec3 neon=vec3(.015,.84,1.);
+      if(zone<2.5){
+        float index=mod(floor(phase+.5),3.);
+        if(index>.5)neon=index>1.5?vec3(1.,.66,.02):vec3(1.,.018,.36);
+      }else if(zone<3.5){
+        phase=st.x*1.9098593;
+        neon=mix(vec3(.03,.28,1.),vec3(.05,.98,1.),mod(floor(phase+.5),2.));
+      }else{
+        phase=st.x*.95492966+s*.205;
+        neon=mix(vec3(1.,.026,.63),vec3(.34,.075,1.),mod(floor(phase+.5),2.));
+      }
+      float delta=abs(fract(phase+.5)-.5);
+      float aa=min(.11,fwidth(phase)*.5);
+      float core=1.-smoothstep(.008-aa,.018+aa,delta);
+      paint+=neon*(1.44*core+.53*exp(-delta*22.)+.17*exp(-delta*4.))+.28*core;
+      paint+=c*(neon+.09)*(.09+wet*.32);
+    }
+    vec2 ends=passages[int(zone)-1];
+    float daylight=1.-smoothstep(0.,2.,min(s-ends.x,ends.y-s));
+    gl_FragColor=vec4(mix(paint,c,daylight*.58),1.);
+    return;
   }
   float led=roof*(1.-smoothstep(.052,.071,abs(edge-.145)));
   c+=led*(tint*.65+vec3(.68,.8,.84))+.22*tint*exp(-edge*4.)*roof;
@@ -244,14 +284,14 @@ void main(){
   float fresnel=pow(1.-sat(dot(-dir,n)),3.6);
   float caust=caustic(uv*.52+w.bg*.06);
   vec3 c=mix(vec3(.002,.34,.52),vec3(.08,.92,.88),sat(.26+w.b*.64+bank*.14));
-  c=mix(c,tint,.15*(1.-pool));
+  c=mix(c,tint,(.15+.57*lanes)*(1.-pool));
   c+=caust*vec3(.43,.63,.61);
   if(pool>.5){
     vec2 grout=abs(fract(uv*3.+slope*.48)-.5);
     c+=.11*smoothstep(.47,.495,max(grout.x,grout.y));
   }
   c*=vec3(.42,.54,.65)+light*.48;
-  c=mix(c,reflection,.24+.67*fresnel);
+  c=mix(c,reflection,(.24+.67*fresnel)*(1.-lanes*.54*(1.-pool)));
   c+=vec3(.49,.9,1.)*fresnel*.27;
   c+=(glint(ref,365.)*3.4+glint(ref,37.)*.33)*vec3(1.,.97,.85)*light;
   // Break the foam line up into eddies. Bright flecks catch the open sky
@@ -267,6 +307,13 @@ void main(){
   float streaks=smoothstep(.61,.93,w.b*.35+w2.b*.4+w3.b*.25)*.6;
   float foam=sat(froth+bubbles+streaks);
   c=mix(c,vec3(.83,.97,1.)*(.72+light*.26+w3.r*.29),foam);
+  float zone=pool>.5?0.:passage(uv.y);
+  if(zone>0.){
+    vec2 ends=passages[int(zone)-1];
+    float night=smoothstep(0.,2.,min(uv.y-ends.x,ends.y-uv.y));
+    vec3 dim=zone<1.5?vec3(.028,.11,.21):vec3(.13,.24,.42);
+    c=mix(c,c*dim+reflection*(zone<1.5?.06:.79),night);
+  }
   gl_FragColor=vec4(mist(c,dir),1.);
 }`
 export const solid =
@@ -281,4 +328,44 @@ void main(){
   vec3 c=paint*(vec3(.43,.55,.65)+n.y*.12+light*sat(dot(n,sun))*.55);
   c+=glint(r,96.)*.59*light+f*.13;
   gl_FragColor=vec4(mist(c,d),1.);
+}`
+
+export const funnel =
+  shared +
+  `
+void main(){
+  vec3 d=normalize(pos-cameraPosition);
+  float a=st.x, r=st.y;
+  vec2 uv=vec2(a*2.546479+r*.056, r*.47);
+  vec4 w=texture2D(waves,uv-vec2(clock*.73,-clock*.38));
+  vec3 n=normalize(N+(w.rgb-.5)*.13);
+  float seam=abs(fract(uv.x+.5)-.5);
+  vec3 c=panels(floor(uv.x))*(.74+.32*sat(dot(n,sun)));
+  c*=.68+.32*smoothstep(0.,.009,seam);
+  float wet=1.-smoothstep(9.8,11.6,r);
+  c=mix(c,vec3(.015,.69,.89),wet*.21);
+  c+=vec3(.33,.77,1.)*caustic(uv)*wet;
+  vec3 ref=reflect(d,n);
+  c=mix(c,panorama(ref),.08+.24*pow(1.-abs(dot(n,d)),3.));
+  c+=glint(ref,155.)*.68;
+  float foam=sin(r*3.6+5.*a+clock*2.7+w.b*3.)*.12+w.a*.42+w.g*.51;
+  c=mix(c,vec3(.89,1.,1.),smoothstep(.44,.72,foam+.27*(1.-smoothstep(2.,4.,r)))*wet);
+  gl_FragColor=vec4(mist(c,d),1.);
+}`
+
+export const hatch =
+  shared +
+  `
+void main(){
+  vec2 p=pos.xz;
+  float r=length(p);
+  float a=atan(p.x,p.y);
+  vec3 c=mix(vec3(.02,.28,.45),vec3(.055,.64,.77),1.-smoothstep(.2,1.2,r));
+  vec2 tile=fract(p*22.)-.5;
+  c*=.79+.21*smoothstep(.18,.23,length(tile));
+  if(r>radius-.22)c=vec3(.43,.61,.68)+.19*cos(a*2.);
+  if(r>radius-.26 && r<radius-.23)c=vec3(.13,1.45,1.55);
+  if(abs(r-radius+.14)<.026 && abs(sin(16.*a))<.33)c=vec3(.09,.18,.24);
+  if(abs(p.x)<.014)c=vec3(.01,.12,.19);
+  gl_FragColor=vec4(c,1.);
 }`

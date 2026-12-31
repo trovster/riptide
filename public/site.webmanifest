@@ -1,7 +1,7 @@
 {
   "name": "Riptide",
   "short_name": "Riptide",
-  "description": "Ride four waterslides above a tropical lagoon.",
+  "description": "Ride eight waterslides above a tropical lagoon.",
   "lang": "en",
   "start_url": "./",
   "scope": "./",

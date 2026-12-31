@@ -19,7 +19,9 @@ export async function renderer(canvas: HTMLCanvasElement) {
   const scene = new T.Scene(),
     reflectedCamera = camera.clone()
   const loader = new T.TextureLoader().setPath(import.meta.env.BASE_URL + 'assets/img/')
-  const [coast, ...palms] = await Promise.all(['coast', 'palm0', 'palm1'].map((s) => loader.loadAsync(s + '.webp')))
+  const [coast, ...palms] = await Promise.all(
+    ['coast', 'palm0', 'palm1'].map((s) => loader.loadAsync(s + '.webp')),
+  )
   coast.wrapS = T.MirroredRepeatWrapping
   const spray = createSpray(),
     drops = lens()
@@ -37,6 +39,10 @@ export async function renderer(canvas: HTMLCanvasElement) {
   })
   const u = {
     coast: { value: coast },
+    striped: { value: 0 },
+    lanes: { value: 0 },
+    blackout: { value: 0 },
+    passages: { value: Array.from({ length: 4 }, () => new T.Vector2()) },
     waves: { value: ripples() },
     sun: { value: sun },
     mirror: { value: 0 },
@@ -72,6 +78,7 @@ export async function renderer(canvas: HTMLCanvasElement) {
     clock: u.clock,
     waves: u.waves,
     exposure: { value: 1 },
+    ambient: { value: 1 },
   }
   const quad = new T.PlaneGeometry(2, 2)
   const pass = (code: string) =>
@@ -87,7 +94,7 @@ export async function renderer(canvas: HTMLCanvasElement) {
     uniform sampler2D frame, light, waves, beads, depth;
     uniform mat4 toPrevious;
     uniform float shutter;
-    uniform float clock,splash,exposure;
+    uniform float clock,splash,exposure,ambient;
     void main(){` +
           code +
           '}',
@@ -123,13 +130,14 @@ export async function renderer(canvas: HTMLCanvasElement) {
     }
     c+=textureLod(light,uv,1.5).rgb*.6+textureLod(light,uv,3.5).rgb*.65+textureLod(light,uv,5.5).rgb*.49;
     c=mix(c,vec3(.65,.94,1.)+w.a*.38,splash*(.61+w.b*.39));
-    c=mix(c,c*(.89-.22*lensNormal.y)+vec3(.77,.93,1.)*bead.b*.96,bead.a);
+    c=mix(c,c*(.89-.22*lensNormal.y)+vec3(.77,.93,1.)*bead.b*.96*ambient,bead.a);
     c*=exposure*(1.04-.31*dot(p,p));
     gl_FragColor=vec4(c,1.);
   `)
   extract.frustumCulled = combine.frustumCulled = false
   let course: Course,
-    water: T.Mesh[] = []
+    layout: ReturnType<typeof landscape>,
+    laneOffset = 0
   const depth = new T.MeshBasicMaterial({ colorWrite: false, side: T.DoubleSide })
   const leafDepths = palms.map(
     (map) => new T.MeshBasicMaterial({ colorWrite: false, side: T.DoubleSide, map, alphaTest: 0.45 }),
@@ -145,7 +153,12 @@ export async function renderer(canvas: HTMLCanvasElement) {
     u.tint.value.set(c.slide.colour).convertLinearToSRGB()
     u.radius.value = c.slide.radius
 
-    water = landscape(scene, c, u, palms)
+    u.lanes.value = +(c.slide.feature === 'lanes')
+    u.striped.value = +(c.slide.feature === 'bowl')
+    u.blackout.value = +(c.slide.feature === 'blackout')
+    if (u.blackout.value) c.slide.tunnels.forEach(([a, b], i) => u.passages.value[i].set(a, b))
+    layout = landscape(scene, c, u, palms)
+    laneOffset = 0
     const centre = c.point(c.length * 0.5)
     centre.x = 0
     const sunCam = new T.OrthographicCamera(-96, 96, 92, -92, 0.1, 360)
@@ -200,24 +213,52 @@ export async function renderer(canvas: HTMLCanvasElement) {
     const rad = course.slide.radius,
       launch = blend(clamp(d / 4))
     const preview = 1 - launch
+    const { waters: water, doors } = layout
+    const { feature } = course.slide
+    const capsule = feature === 'capsule'
+    const lanes = feature === 'lanes'
+    const bowl = course.bowl
+    const circling = bowl ? blend(clamp((d - bowl.start) / 5)) * blend(clamp((bowl.end - d) / 5)) : 0
+    const dark =
+      feature === 'blackout'
+        ? course.slide.tunnels.reduce(
+            (a, [from, to], i) =>
+              Math.min(a, 1 - (i === 0 ? 0.925 : 0.67) * blend(clamp(Math.min(d - from, to - d) / 2))),
+            1,
+          )
+        : 1
+    post.ambient.value = dark
     const steep = course.slide.level === 4
     const turn = course.frame(d + 2).forward.dot(right)
     const portrait = clamp((1.4 - camera.aspect) * 1.3)
-    const eye = preview * (0.22 + portrait * 0.24 + (steep ? 0.64 : 0)) - launch * (rad * 0.78 - 0.69)
+    const eye = capsule
+      ? launch * (0.69 - rad * 0.78)
+      : preview * (0.22 + portrait * 0.24 + (steep ? 0.64 : lanes ? 1.32 : 0)) - launch * (rad * 0.78 - 0.69)
     const bob = reduced ? 0 : Math.sin(clock * 3.2) * 0.011 + Math.sin(clock * 6.7) * 0.004
     const bank = rider.bank(rad, reduced)
     camera.position
       .copy(p)
       .addScaledVector(normal, eye + bob + bank.lift + dive.height - 0.69)
       .addScaledVector(right, bank.side)
-    const tilt = preview * (steep ? 0.62 : 0.135 + portrait * 0.19) + launch * 0.082
-    const yaw = preview * (course.slide.level === 2 ? -0.265 * (1 - portrait) : 0.015)
+    camera.position.x += laneOffset
+    if (capsule) {
+      const open = blend(clamp((0.22 - rider.wait) / 0.22))
+      doors.forEach((door, i) => {
+        door.position.x = (i ? 1 : -1) * open * rad
+        door.visible = open < 1
+      })
+      camera.position.y += preview * 1.63
+    }
+    const tilt = capsule
+      ? -preview * 0.33 + launch * 0.082
+      : preview * (steep ? 0.62 : (lanes ? 0.46 : 0.135) + portrait * 0.19) + launch * 0.082 + 0.19 * circling
+    const yaw = preview * (course.slide.level === 2 && !feature ? -0.265 * (1 - portrait) : 0.015)
     camera.up.copy(normal)
     const gaze = forward
       .clone()
       .lerp(course.frame(d + 1.9 * launch).forward, 0.45)
       .addScaledVector(normal, -tilt + look.y + dive.pitch)
-      .addScaledVector(right, yaw + look.x - bank.side * 0.14)
+      .addScaledVector(right, yaw + look.x - bank.side * 0.14 + 0.36 * circling)
     camera.lookAt(camera.position.clone().add(gaze))
     camera.rotateZ(bank.roll)
     camera.fov = 67 + portrait * 15 + (reduced ? 0 : launch * clamp(rider.speed / 22) * 13)
@@ -272,7 +313,9 @@ export async function renderer(canvas: HTMLCanvasElement) {
       engine.render(scene, reflectedCamera)
       u.mirror.value = 0
     }
-    spray.points.visible = true
+    spray.points.visible = !rider.wait
+    spray.points.position.x = laneOffset
+    spray.points.material.uniforms.ambient.value = dark
     spray.update(course, rider, clock, canvas.height, dive.immersed)
     water.forEach((w) => (w.visible = true))
     engine.setRenderTarget(sceneRT)
@@ -288,6 +331,9 @@ export async function renderer(canvas: HTMLCanvasElement) {
   }
   return {
     choose,
+    lane: (i: number) => {
+      laneOffset = (i - 1) * layout.pitch
+    },
     draw,
     quality: (high: boolean) => {
       u.quality.value = +high

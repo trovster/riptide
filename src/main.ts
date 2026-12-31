@@ -1,7 +1,7 @@
 import { renderer } from './render.ts'
 import './style.css'
 import { waterSound } from './audio.ts'
-import { Course, slides, Rider, clamp, splashDuration, splashdown } from './rides.ts'
+import { Course, slides, Rider, clamp, metres, kmh, laneColours, splashDuration, splashdown } from './rides.ts'
 import { Vector2 } from 'three'
 if ((navigator as Navigator & { standalone?: boolean }).standalone) {
   const root = document.documentElement
@@ -80,13 +80,14 @@ function changeMode(next: Mode) {
     el('back').parentElement!.hidden = settings
     if (finish)
       el('score').innerHTML =
-        `<div>Slide <b>${slides[selected].name}</b></div><div>Ride time <b>${rider.time.toFixed(2)} s</b></div><div>Top speed <b>${Math.round(rider.peak * 3.6)} km/h</b></div>`
+        `<div>Slide <b>${slides[selected].name}${slides[selected].feature === 'lanes' ? ' · Lane ' + (lane + 1) : ''}</b></div><div>Ride time <b>${rider.time.toFixed(2)} s</b></div><div>Top speed <b>${kmh(rider.peak)} km/h</b></div>`
     el('primary').focus()
   } else if (prev === 'settings') el('settings').focus()
   else if (state === 'menu') el('start').focus()
   else (document.activeElement as HTMLElement)?.blur()
   if (state !== 'ride') aim.set(0, 0)
 }
+let lane = 1
 const cards = slides.map((s, i) => {
   const button = document.createElement('button')
   button.className = 'card'
@@ -109,15 +110,28 @@ async function init() {
     }
     update()
   }
+  const lanes = Array.from(el('lanes').querySelectorAll('button'))
+  function pickLane(index: number) {
+    lane = index
+    lanes.forEach((b, i) => b.setAttribute('aria-pressed', String(i === lane)))
+    view.lane(lane)
+  }
+  lanes.forEach((button, i) => {
+    button.style.setProperty('--paint', laneColours[i])
+    button.onclick = () => pickLane(i)
+  })
   function choose(index: number) {
     selected = index
     const c = courses[index]
+    rider = new Rider(c.slide)
     view.choose(c)
+    el('lanes').hidden = c.slide.feature !== 'lanes'
+    if (!el('lanes').hidden) pickLane(lane)
     el('name').textContent = c.slide.name
     el('level').textContent = labels[c.slide.level - 1]
-    el('length').textContent = Math.round(c.length) + ' m'
-    el('drop').textContent = Math.round(c.drop) + ' m'
-    el('speed').textContent = Math.round(c.peak * 3.6) + ' km/h'
+    el('length').textContent = Math.round(metres(c.length)) + ' m'
+    el('drop').textContent = Math.round(metres(c.drop)) + ' m'
+    el('speed').textContent = kmh(c.peak) + ' km/h'
     Array.from(el('meter').children).forEach((b, i) => b.classList.toggle('lit', i < c.slide.level))
     cards.forEach((b, i) => b.setAttribute('aria-pressed', String(i === selected)))
   }
@@ -128,14 +142,14 @@ async function init() {
       }),
   )
   function start() {
-    rider = new Rider()
+    rider = new Rider(slides[selected])
     aim.set(0, 0)
     look.set(0, 0)
     enableAudio()
     changeMode('ride')
   }
   function menu() {
-    rider = new Rider()
+    rider = new Rider(slides[selected])
     look.set(0, 0)
     changeMode('menu')
   }
@@ -211,6 +225,9 @@ async function init() {
       if (state === 'ride') changeMode('pause')
       else close()
     }
+    if (state === 'menu' && !el('lanes').hidden && /^Digit[123]$/.test(e.code)) {
+      pickLane(Number(e.code.slice(-1)) - 1)
+    }
     if (state === 'menu' && ['ArrowLeft', 'ArrowRight'].includes(e.code)) {
       const i = (selected + (e.code === 'ArrowRight' ? 1 : -1) + slides.length) % slides.length
       choose(i)
@@ -251,9 +268,11 @@ async function init() {
       playing = state === 'ride'
     if (playing) {
       rider.advance(c, dt)
+      el('countdown').hidden = rider.wait <= 0
+      el('countdown').textContent = String(Math.ceil(rider.wait))
       if (rider.splash >= splashDuration) changeMode('finish')
-      el('velocity').textContent = String(Math.round(rider.speed * 3.6))
-      el('remaining').textContent = Math.max(0, Math.ceil(c.length - rider.distance)) + ' m'
+      el('velocity').textContent = String(kmh(rider.speed))
+      el('remaining').textContent = Math.max(0, Math.round(metres(c.length - rider.distance))) + ' m'
       el('track').firstElementChild!.setAttribute('style', `width:${clamp(rider.distance / c.length) * 100}%`)
     }
     if (state === 'menu' || playing) clock += dt
