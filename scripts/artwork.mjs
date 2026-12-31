@@ -56,7 +56,7 @@ execFileSync('magick', [
   '-pointsize',
   '142',
   '-annotate',
-  '+226+300',
+  '+226+350',
   'RIPTIDE',
   '-font',
   body,
