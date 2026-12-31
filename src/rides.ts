@@ -415,5 +415,8 @@ export function splashdown(t: number, entrySpeed: number, reduced = false) {
     0.69 - (0.69 + depth) * descent + (depth + 0.52) * rise - 0.17 * ease(2.84, 3.42) + 0.055 * ease(3.42, 4.02)
   const pitch = reduced ? 0 : -0.29 * ease(0, 0.42) + 0.79 * ease(0.42, 1.84) - 0.5 * ease(2.1, 3.14)
   const immersed = blend(clamp((0.08 - height) / 0.16))
-  return { height, pitch, immersed }
+  // The bow wave builds while the rider is still above the surface. Fade
+  // it out on the first crossing, before the underwater bubbles take over.
+  const impact = t > 0 && t < 0.5 ? (0.55 + 0.45 * clamp(entrySpeed / 32)) * (1 - immersed) : 0
+  return { height, pitch, immersed, impact }
 }

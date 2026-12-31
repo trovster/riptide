@@ -219,3 +219,24 @@ test('Whirlpool clears the inlet on the return lap, including the outside bank',
     }
   }
 })
+
+test('the entry splash scales with speed and never repeats on resurfacing', () => {
+  for (const reduced of [false, true]) {
+    const slow = splashdown(0.15, 4, reduced)
+    const fast = splashdown(0.15, 32, reduced)
+    assert.ok(slow.impact > 0 && fast.impact > slow.impact)
+    for (const course of routes) {
+      const { entrySpeed } = run(course, 60)
+      assert.equal(splashdown(0, entrySpeed, reduced).impact, 0)
+      let bursts = 0
+      let active = false
+      for (let t = 1 / 60; t < splashDuration; t += 1 / 60) {
+        const { impact, immersed } = splashdown(t, entrySpeed, reduced)
+        if (impact > 0 && !active) bursts++
+        active = impact > 0
+        if (immersed === 1 || t > 0.5) assert.equal(impact, 0)
+      }
+      assert.equal(bursts, 1)
+    }
+  }
+})

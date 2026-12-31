@@ -287,6 +287,7 @@ async function init() {
       clock,
       rider.splash,
       dive.immersed,
+      dive.impact,
     )
     requestAnimationFrame(tick)
   }

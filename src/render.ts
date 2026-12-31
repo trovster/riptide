@@ -23,7 +23,8 @@ export async function renderer(canvas: HTMLCanvasElement) {
     ['coast', 'palm0', 'palm1'].map((s) => loader.loadAsync(s + '.webp')),
   )
   coast.wrapS = T.MirroredRepeatWrapping
-  const spray = createSpray(),
+  const waves = ripples(),
+    spray = createSpray(waves),
     drops = lens()
   const shadow = new T.WebGLRenderTarget(2048, 2048, { depthTexture: new T.DepthTexture(2048, 2048) })
   const reflected = new T.WebGLRenderTarget(600, 360)
@@ -43,7 +44,7 @@ export async function renderer(canvas: HTMLCanvasElement) {
     lanes: { value: 0 },
     blackout: { value: 0 },
     passages: { value: Array.from({ length: 4 }, () => new T.Vector2()) },
-    waves: { value: ripples() },
+    waves: { value: waves },
     sun: { value: sun },
     mirror: { value: 0 },
     quality: { value: 1 },
@@ -144,7 +145,7 @@ export async function renderer(canvas: HTMLCanvasElement) {
   )
   function choose(c: Course) {
     course = c
-    scene.remove(dome, spray.points)
+    scene.remove(dome, spray.points, spray.crest)
     for (const m of scene.children as T.Mesh<T.BufferGeometry, T.Material>[]) {
       m.geometry.dispose()
       m.material.dispose()
@@ -180,7 +181,7 @@ export async function renderer(canvas: HTMLCanvasElement) {
       ;(obj as T.Mesh).material = originals[i]
       obj.visible = true
     })
-    scene.add(dome, spray.points)
+    scene.add(dome, spray.points, spray.crest)
   }
   function resize() {
     const w = canvas.clientWidth,
@@ -307,7 +308,7 @@ export async function renderer(canvas: HTMLCanvasElement) {
       m[10] = v.z + 1
       m[14] = v.w
       water.forEach((w) => (w.visible = false))
-      spray.points.visible = false
+      spray.points.visible = spray.crest.visible = false
       u.mirror.value = 1
       engine.setRenderTarget(reflected)
       engine.render(scene, reflectedCamera)
@@ -316,7 +317,7 @@ export async function renderer(canvas: HTMLCanvasElement) {
     spray.points.visible = !rider.wait
     spray.points.position.x = laneOffset
     spray.points.material.uniforms.ambient.value = dark
-    spray.update(course, rider, clock, canvas.height, dive.immersed)
+    spray.update(course, rider, clock, canvas.height, dive, reduced)
     water.forEach((w) => (w.visible = true))
     engine.setRenderTarget(sceneRT)
     engine.render(scene, camera)
